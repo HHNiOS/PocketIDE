@@ -1,0 +1,176 @@
+import SwiftUI
+import UIKit
+import Runestone
+
+struct CodeEditorView: UIViewRepresentable {
+    @Binding var text: String
+    var isEditable: Bool = true
+    var onSave: (() -> Void)?
+
+    func makeUIView(context: Context) -> TextView {
+        let textView = TextView()
+        textView.backgroundColor = UIColor(red: 0.09, green: 0.09, blue: 0.11, alpha: 1.0)
+        textView.showLineNumbers = true
+        textView.isLineWrappingEnabled = false
+        textView.isEditable = isEditable
+        textView.autocapitalizationType = .none
+        textView.autocorrectionType = .no
+        textView.smartQuotesType = .no
+        textView.smartDashesType = .no
+        textView.smartInsertDeleteType = .no
+        textView.lineSelectionDisplayType = .line
+        textView.kern = 0.2
+        textView.textContainerInset = UIEdgeInsets(top: 12, left: 8, bottom: 12, right: 8)
+        textView.editorDelegate = context.coordinator
+
+        let theme = DarkIDETheme()
+        let state = TextViewState(text: text, theme: theme)
+        textView.setState(state)
+
+        let accessory = KeyAccessoryToolbar(textView: textView, onSave: onSave)
+        textView.inputAccessoryView = accessory
+
+        return textView
+    }
+
+    func updateUIView(_ uiView: TextView, context: Context) {
+        if uiView.text != text {
+            let state = TextViewState(text: text, theme: DarkIDETheme())
+            uiView.setState(state)
+        }
+        uiView.isEditable = isEditable
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    final class Coordinator: NSObject, TextViewDelegate {
+        var parent: CodeEditorView
+
+        init(_ parent: CodeEditorView) {
+            self.parent = parent
+        }
+
+        func textViewDidChange(_ textView: TextView) {
+            parent.text = textView.text
+        }
+    }
+}
+
+final class DarkIDETheme: Theme {
+    let font: UIFont = .monospacedSystemFont(ofSize: 13.5, weight: .regular)
+    let textColor: UIColor = UIColor(white: 0.90, alpha: 1.0)
+    let gutterBackgroundColor: UIColor = UIColor(red: 0.08, green: 0.08, blue: 0.10, alpha: 1.0)
+    let gutterHairlineColor: UIColor = UIColor(white: 0.20, alpha: 1.0)
+    let gutterHairlineWidth: CGFloat = 0.5
+    let lineNumberColor: UIColor = UIColor(white: 0.45, alpha: 1.0)
+    let lineNumberFont: UIFont = .monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
+    let selectedLineBackgroundColor: UIColor = UIColor(white: 1.0, alpha: 0.05)
+    let selectedLinesLineNumberColor: UIColor = UIColor(white: 0.85, alpha: 1.0)
+    let selectedLinesGutterBackgroundColor: UIColor = UIColor(white: 1.0, alpha: 0.04)
+    let invisibleCharactersColor: UIColor = UIColor(white: 0.30, alpha: 1.0)
+    let pageGuideHairlineColor: UIColor = UIColor(white: 0.20, alpha: 1.0)
+    let pageGuideBackgroundColor: UIColor = UIColor(white: 1.0, alpha: 0.02)
+    let markedTextBackgroundColor: UIColor = UIColor.systemBlue.withAlphaComponent(0.2)
+
+    func textColor(for highlightName: String) -> UIColor? {
+        switch highlightName {
+        case "keyword", "keyword.return", "keyword.function":
+            return UIColor(red: 0.78, green: 0.47, blue: 0.86, alpha: 1.0)
+        case "string":
+            return UIColor(red: 0.60, green: 0.76, blue: 0.47, alpha: 1.0)
+        case "comment":
+            return UIColor(white: 0.48, alpha: 1.0)
+        case "function", "method":
+            return UIColor(red: 0.38, green: 0.68, blue: 0.94, alpha: 1.0)
+        case "type", "constructor":
+            return UIColor(red: 0.90, green: 0.75, blue: 0.48, alpha: 1.0)
+        case "number", "constant.builtin":
+            return UIColor(red: 0.82, green: 0.60, blue: 0.40, alpha: 1.0)
+        default:
+            return nil
+        }
+    }
+}
+
+final class KeyAccessoryToolbar: UIInputView {
+    private weak var targetTextView: TextView?
+    private let onSave: (() -> Void)?
+
+    private let snippets: [(label: String, insert: String)] = [
+        ("Tab", "    "),
+        ("{", "{"),
+        ("}", "}"),
+        ("(", "("),
+        (")", ")"),
+        (";", ";"),
+        ("->", "->"),
+        ("\"", "\""),
+        ("%hook", "%hook "),
+        ("%end", "%end"),
+        ("Save", "")
+    ]
+
+    init(textView: TextView, onSave: (() -> Void)?) {
+        self.targetTextView = textView
+        self.onSave = onSave
+        super.init(frame: CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: 42), inputViewStyle: .keyboard)
+        setupUI()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func setupUI() {
+        let scroll = UIScrollView()
+        scroll.showsHorizontalScrollIndicator = false
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+
+        let stack = UIStackView()
+        stack.axis = .horizontal
+        stack.spacing = 6
+        stack.translatesAutoresizingMaskIntoConstraints = false
+
+        for (index, item) in snippets.enumerated() {
+            let btn = UIButton(type: .system)
+            btn.setTitle(item.label, for: .normal)
+            btn.titleLabel?.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
+            btn.setTitleColor(.white, for: .normal)
+            btn.backgroundColor = item.label == "Save"
+                ? UIColor.systemBlue.withAlphaComponent(0.75)
+                : UIColor(white: 0.22, alpha: 1.0)
+            btn.layer.cornerRadius = 6
+            btn.contentEdgeInsets = UIEdgeInsets(top: 5, left: 10, bottom: 5, right: 10)
+            btn.tag = index
+            btn.addTarget(self, action: #selector(handleTap(_:)), for: .touchUpInside)
+            stack.addArrangedSubview(btn)
+        }
+
+        scroll.addSubview(stack)
+        addSubview(scroll)
+
+        NSLayoutConstraint.activate([
+            scroll.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
+            scroll.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
+            scroll.topAnchor.constraint(equalTo: topAnchor, constant: 4),
+            scroll.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
+
+            stack.leadingAnchor.constraint(equalTo: scroll.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: scroll.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: scroll.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: scroll.bottomAnchor),
+            stack.heightAnchor.constraint(equalTo: scroll.heightAnchor)
+        ])
+    }
+
+    @objc private func handleTap(_ sender: UIButton) {
+        let item = snippets[sender.tag]
+        if item.label == "Save" {
+            onSave?()
+            return
+        }
+        targetTextView?.insertText(item.insert)
+    }
+}
