@@ -2,7 +2,7 @@ name: PocketIDE
 options:
   bundleIdPrefix: com.pocketide
   deploymentTarget:
-    iOS: "16.0"
+    iOS: "17.0"
   xcodeVersion: "15.4"
 
 packages:
