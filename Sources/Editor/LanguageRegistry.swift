@@ -1,6 +1,28 @@
 import Foundation
 import Runestone
-import TreeSitterLanguages
+import TreeSitterBashRunestone
+import TreeSitterCPPRunestone
+import TreeSitterCRunestone
+import TreeSitterCSSRunestone
+import TreeSitterGoRunestone
+import TreeSitterHTMLRunestone
+import TreeSitterJSONRunestone
+import TreeSitterJavaRunestone
+import TreeSitterJavaScriptRunestone
+import TreeSitterLuaRunestone
+import TreeSitterMarkdownRunestone
+import TreeSitterObjectiveCRunestone
+import TreeSitterPHPRunestone
+import TreeSitterPythonRunestone
+import TreeSitterRubyRunestone
+import TreeSitterRustRunestone
+import TreeSitterSCSSRunestone
+import TreeSitterSQLRunestone
+import TreeSitterSwiftRunestone
+import TreeSitterTOMLRunestone
+import TreeSitterTSXRunestone
+import TreeSitterTypeScriptRunestone
+import TreeSitterYAMLRunestone
 
 enum LanguageRegistry {
     static func treeSitterLanguage(for filename: String) -> TreeSitterLanguage? {
@@ -30,8 +52,10 @@ enum LanguageRegistry {
             return .scss
         case "c", "h":
             return .c
-        case "cpp", "cc", "cxx", "hpp", "m", "mm", "xm", "x":
+        case "cpp", "cc", "cxx", "hpp":
             return .cpp
+        case "m", "mm", "xm", "x":
+            return .objectiveC
         case "json":
             return .json
         case "yml", "yaml":

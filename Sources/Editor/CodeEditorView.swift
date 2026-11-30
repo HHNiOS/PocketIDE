@@ -1,7 +1,6 @@
 import SwiftUI
 import UIKit
 import Runestone
-import TreeSitterLanguages
 
 struct CodeEditorView: UIViewRepresentable {
     @Binding var text: String
