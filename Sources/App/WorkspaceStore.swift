@@ -18,10 +18,13 @@ final class WorkspaceStore: ObservableObject {
     @Published var savedProfiles: [SSHProfile] = []
     @Published var statusMessage: String = "Local"
     @Published var lastError: String?
+    @Published var webPreviewHTML: String?
+    @Published var showWebPreview = false
 
     let sshManager = SSHManager()
     let terminalController = SSHTerminalController()
     let theosRunner = TheosRunner()
+    let codeRunner = CodeRunner()
 
     private let localProvider = LocalFileProvider()
     private var sftpProvider: SFTPFileProvider?
@@ -35,8 +38,24 @@ final class WorkspaceStore: ObservableObject {
         openTabs.firstIndex { $0.id == activeTabID }
     }
 
+    var activeTab: OpenTab? {
+        guard let idx = activeTabIndex else { return nil }
+        return openTabs[idx]
+    }
+
+    var allDiagnostics: [BuildDiagnostic] {
+        codeRunner.diagnostics + theosRunner.diagnostics
+    }
+
     init() {
         self.currentDirectory = localProvider.rootPath
+        terminalController.localCurrentDirectory = localProvider.rootPath
+        terminalController.onLocalDirectoryChanged = { [weak self] newDir in
+            Task { @MainActor in
+                self?.currentDirectory = newDir
+                await self?.refreshDirectory()
+            }
+        }
         loadProfiles()
         Task { await refreshDirectory() }
     }
@@ -53,6 +72,9 @@ final class WorkspaceStore: ObservableObject {
     func openItem(_ item: FileItem) async {
         if item.isDirectory {
             currentDirectory = item.path
+            if !sshManager.isConnected {
+                terminalController.localCurrentDirectory = item.path
+            }
             await refreshDirectory()
             return
         }
@@ -77,6 +99,9 @@ final class WorkspaceStore: ObservableObject {
         let parent = (currentDirectory as NSString).deletingLastPathComponent
         guard !parent.isEmpty else { return }
         currentDirectory = parent
+        if !sshManager.isConnected {
+            terminalController.localCurrentDirectory = parent
+        }
         await refreshDirectory()
     }
 
@@ -86,7 +111,7 @@ final class WorkspaceStore: ObservableObject {
         do {
             try await activeProvider.writeFile(at: tab.path, content: tab.content)
             openTabs[idx].isDirty = false
-            statusMessage = "Saved \(tab.name)"
+            statusMessage = sshManager.isConnected ? (sshManager.activeProfile?.displayAddress ?? "SSH") : "Local • Saved"
         } catch {
             lastError = error.localizedDescription
         }
@@ -109,6 +134,74 @@ final class WorkspaceStore: ObservableObject {
             await openItem(FileItem(id: fullPath, name: trimmed, path: fullPath, isDirectory: false, size: 0))
         } catch {
             lastError = error.localizedDescription
+        }
+    }
+
+    func createProject(from template: ProjectTemplate, folderName: String) async {
+        let cleanName = folderName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let targetDirName = cleanName.isEmpty ? template.rawValue.replacingOccurrences(of: " ", with: "") : cleanName
+        let projectPath = (currentDirectory as NSString).appendingPathComponent(targetDirName)
+
+        do {
+            try await activeProvider.createDirectory(at: projectPath)
+            currentDirectory = projectPath
+            if !sshManager.isConnected {
+                terminalController.localCurrentDirectory = projectPath
+            }
+            for file in template.files {
+                let filePath = (projectPath as NSString).appendingPathComponent(file.name)
+                try await activeProvider.writeFile(at: filePath, content: file.content)
+            }
+            await refreshDirectory()
+            if let first = template.files.first {
+                let firstPath = (projectPath as NSString).appendingPathComponent(first.name)
+                await openItem(FileItem(id: firstPath, name: first.name, path: firstPath, isDirectory: false, size: 0))
+            }
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    func deleteItem(_ item: FileItem) async {
+        do {
+            try await activeProvider.deleteItem(at: item.path, isDirectory: item.isDirectory)
+            openTabs.removeAll { $0.id == item.path }
+            if activeTabID == item.path {
+                activeTabID = openTabs.last?.id
+            }
+            await refreshDirectory()
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    func importExternalFile(url: URL) async {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let content = try String(contentsOf: url, encoding: .utf8)
+            let destPath = (currentDirectory as NSString).appendingPathComponent(url.lastPathComponent)
+            try await activeProvider.writeFile(at: destPath, content: content)
+            await refreshDirectory()
+            await openItem(FileItem(id: destPath, name: url.lastPathComponent, path: destPath, isDirectory: false, size: 0))
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    func runActiveFile() async {
+        guard let tab = activeTab else { return }
+        await saveActiveTab()
+        let theosPath = sshManager.activeProfile?.theosPath ?? "~/theos"
+        await codeRunner.runActiveFile(
+            tab: tab,
+            directory: currentDirectory,
+            ssh: sshManager,
+            theosPath: theosPath,
+            terminal: terminalController
+        ) { [weak self] html in
+            self?.webPreviewHTML = html
+            self?.showWebPreview = true
         }
     }
 
@@ -135,8 +228,10 @@ final class WorkspaceStore: ObservableObject {
         await sshManager.disconnect()
         sftpProvider = nil
         currentDirectory = localProvider.rootPath
+        terminalController.localCurrentDirectory = localProvider.rootPath
         statusMessage = "Local"
         await refreshDirectory()
+        terminalController.printLocalPrompt()
     }
 
     func runTheos(_ command: TheosCommand) async {

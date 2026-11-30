@@ -1,14 +1,19 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct MainIDEView: View {
     @StateObject private var store = WorkspaceStore()
     @State private var showSidebar = false
     @State private var showSSHSheet = false
+    @State private var showCommandPalette = false
+    @State private var showFileImporter = false
+    @State private var showTemplateSheet = false
     @State private var showTerminal = true
     @State private var bottomTab = 0
     @State private var terminalHeight: CGFloat = 220
     @State private var showNewFileAlert = false
     @State private var newFileName = ""
+    @State private var searchQuery = ""
 
     var body: some View {
         ZStack(alignment: .leading) {
@@ -16,7 +21,9 @@ struct MainIDEView: View {
 
             VStack(spacing: 0) {
                 topToolbar
-                tabBar
+                if !store.openTabs.isEmpty {
+                    tabBar
+                }
                 editorArea
                 if showTerminal {
                     bottomDrawer
@@ -29,7 +36,7 @@ struct MainIDEView: View {
                     .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { showSidebar = false } }
 
                 fileExplorerDrawer
-                    .frame(width: 280)
+                    .frame(width: 285)
                     .transition(.move(edge: .leading))
             }
         }
@@ -37,8 +44,37 @@ struct MainIDEView: View {
         .sheet(isPresented: $showSSHSheet) {
             SSHConnectionSheet(store: store)
         }
+        .sheet(isPresented: $showCommandPalette) {
+            CommandPaletteSheet(
+                store: store,
+                onNewFile: { showNewFileAlert = true },
+                onNewProject: { showTemplateSheet = true },
+                onOpenFilesApp: { showFileImporter = true },
+                onOpenSSH: { showSSHSheet = true },
+                onToggleTerminal: { showTerminal.toggle() }
+            )
+        }
+        .sheet(isPresented: $showTemplateSheet) {
+            NewProjectTemplateSheet(store: store)
+        }
+        .sheet(isPresented: $store.showWebPreview) {
+            WebPreviewSheet(
+                title: store.activeTab?.name ?? "Preview",
+                htmlContent: store.webPreviewHTML ?? "",
+                baseDirectory: store.sshManager.isConnected ? nil : URL(fileURLWithPath: store.currentDirectory)
+            )
+        }
+        .fileImporter(
+            isPresented: $showFileImporter,
+            allowedContentTypes: [.sourceCode, .plainText, .text, .data],
+            allowsMultipleSelection: false
+        ) { result in
+            if case .success(let urls) = result, let url = urls.first {
+                Task { await store.importExternalFile(url: url) }
+            }
+        }
         .alert("New File", isPresented: $showNewFileAlert) {
-            TextField("Tweak.xm", text: $newFileName)
+            TextField("main.py / index.html / Tweak.xm", text: $newFileName)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
             Button("Create") {
@@ -51,7 +87,7 @@ struct MainIDEView: View {
     }
 
     private var topToolbar: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Button {
                 withAnimation(.easeOut(duration: 0.2)) { showSidebar.toggle() }
             } label: {
@@ -78,25 +114,33 @@ struct MainIDEView: View {
 
             Spacer()
 
-            Menu {
-                ForEach(TheosCommand.allCases, id: \.self) { cmd in
-                    Button(cmd.rawValue) {
-                        showTerminal = true
-                        bottomTab = 0
-                        Task { await store.runTheos(cmd) }
+            if store.activeTab != nil {
+                Button {
+                    showTerminal = true
+                    bottomTab = 0
+                    Task { await store.runActiveFile() }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: store.codeRunner.isRunning ? "hourglass" : "play.fill")
+                        Text("Run")
+                            .font(.system(size: 12, weight: .semibold))
                     }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Color.green.opacity(0.8))
+                    .foregroundColor(.white)
+                    .cornerRadius(6)
                 }
+            }
+
+            Button {
+                showCommandPalette = true
             } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: store.theosRunner.isBuilding ? "hourglass" : "hammer.fill")
-                    Text("Theos")
-                        .font(.system(size: 12, weight: .semibold))
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Color.blue.opacity(0.8))
-                .foregroundColor(.white)
-                .cornerRadius(6)
+                Image(systemName: "command")
+                    .font(.system(size: 14, weight: .semibold))
+                    .padding(6)
+                    .background(Color.white.opacity(0.08))
+                    .cornerRadius(6)
             }
 
             Button {
@@ -118,6 +162,9 @@ struct MainIDEView: View {
                 ForEach(store.openTabs) { tab in
                     let isActive = tab.id == store.activeTabID
                     HStack(spacing: 6) {
+                        Image(systemName: LanguageRegistry.iconName(for: tab.name, isDirectory: false))
+                            .font(.system(size: 11))
+                            .foregroundColor(iconColor(for: tab.name, isDirectory: false))
                         Text(tab.isDirty ? "• \(tab.name)" : tab.name)
                             .font(.system(size: 12, design: .monospaced))
                             .foregroundColor(isActive ? .white : .secondary)
@@ -151,26 +198,102 @@ struct MainIDEView: View {
                         store.openTabs[idx].isDirty = true
                     }
                 ),
+                filename: store.openTabs[idx].name,
                 onSave: {
                     Task { await store.saveActiveTab() }
+                },
+                onRun: {
+                    showTerminal = true
+                    bottomTab = 0
+                    Task { await store.runActiveFile() }
                 }
             )
         } else {
-            VStack(spacing: 12) {
-                Image(systemName: "chevron.left.forwardslash.chevron.right")
-                    .font(.system(size: 36))
-                    .foregroundColor(.secondary)
-                Text("Open a file or connect SSH")
-                    .font(.system(size: 14, design: .monospaced))
-                    .foregroundColor(.secondary)
-                HStack(spacing: 12) {
-                    Button("Explorer") { withAnimation { showSidebar = true } }
-                        .buttonStyle(.bordered)
-                    Button("Connect SSH") { showSSHSheet = true }
-                        .buttonStyle(.borderedProminent)
+            welcomeView
+        }
+    }
+
+    private var welcomeView: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("PocketIDE")
+                        .font(.system(size: 26, weight: .bold, design: .rounded))
+                    Text("Code, preview & run locally or over SSH/SFTP")
+                        .font(.system(size: 13))
+                        .foregroundColor(.secondary)
+                }
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("QUICK START")
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .foregroundColor(.secondary)
+
+                    HStack(spacing: 10) {
+                        quickActionCard(title: "New Project", subtitle: "Python, Web, C++, Swift, Theos", icon: "plus.square.on.square", color: .blue) {
+                            showTemplateSheet = true
+                        }
+                        quickActionCard(title: "Open File", subtitle: "Import from iOS Files", icon: "folder.badge.plus", color: .orange) {
+                            showFileImporter = true
+                        }
+                    }
+
+                    HStack(spacing: 10) {
+                        quickActionCard(title: "Connect SSH", subtitle: "Remote SFTP & Linux/Mac Shell", icon: "server.rack", color: .green) {
+                            showSSHSheet = true
+                        }
+                        quickActionCard(title: "Commands", subtitle: "All IDE actions & tools", icon: "command", color: .purple) {
+                            showCommandPalette = true
+                        }
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("WHAT YOU CAN DO")
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .foregroundColor(.secondary)
+
+                    capabilityRow(icon: "globe", color: .red, text: "HTML/CSS/JS Live Preview directly on iPhone")
+                    capabilityRow(icon: "curlybraces", color: .yellow, text: "Run JavaScript offline via built-in JS engine & local shell")
+                    capabilityRow(icon: "paintbrush", color: .cyan, text: "Syntax highlighting for Swift, Python, C/C++, JS, HTML, Go, Rust")
+                    capabilityRow(icon: "terminal", color: .green, text: "SSH Terminal + SFTP to run Python, Swift, Clang, or Theos remotely")
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(20)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func quickActionCard(title: String, subtitle: String, icon: String, color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 6) {
+                Image(systemName: icon)
+                    .font(.system(size: 20))
+                    .foregroundColor(color)
+                Text(title)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(.white)
+                Text(subtitle)
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+            }
+            .frame(maxWidth: .infinity, minHeight: 86, alignment: .topLeading)
+            .padding(12)
+            .background(Color.white.opacity(0.05))
+            .cornerRadius(12)
+        }
+    }
+
+    private func capabilityRow(icon: String, color: Color, text: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .foregroundColor(color)
+                .frame(width: 20)
+            Text(text)
+                .font(.system(size: 12.5))
+                .foregroundColor(.secondary)
         }
     }
 
@@ -179,7 +302,7 @@ struct MainIDEView: View {
             HStack {
                 Picker("", selection: $bottomTab) {
                     Text("Terminal").tag(0)
-                    Text("Problems (\(store.theosRunner.diagnostics.count))").tag(1)
+                    Text("Problems (\(store.allDiagnostics.count))").tag(1)
                 }
                 .pickerStyle(.segmented)
                 .frame(width: 220)
@@ -201,7 +324,7 @@ struct MainIDEView: View {
             if bottomTab == 0 {
                 SSHTerminalView(controller: store.terminalController)
             } else {
-                List(store.theosRunner.diagnostics) { diag in
+                List(store.allDiagnostics) { diag in
                     VStack(alignment: .leading, spacing: 2) {
                         Text("\(diag.file):\(diag.line):\(diag.column)")
                             .font(.system(size: 11, weight: .bold, design: .monospaced))
@@ -224,6 +347,9 @@ struct MainIDEView: View {
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
                     .foregroundColor(.secondary)
                 Spacer()
+                Button { showTemplateSheet = true } label: {
+                    Image(systemName: "folder.badge.plus")
+                }
                 Button { showNewFileAlert = true } label: {
                     Image(systemName: "doc.badge.plus")
                 }
@@ -242,7 +368,15 @@ struct MainIDEView: View {
                 .lineLimit(1)
                 .truncationMode(.head)
                 .padding(.horizontal, 12)
+                .padding(.bottom, 6)
+
+            TextField("Filter files...", text: $searchQuery)
+                .textFieldStyle(.roundedBorder)
+                .font(.system(size: 12))
+                .padding(.horizontal, 12)
                 .padding(.bottom, 8)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
 
             if let err = store.lastError {
                 Text(err)
@@ -251,10 +385,14 @@ struct MainIDEView: View {
                     .padding(.horizontal, 12)
             }
 
-            List(store.files) { item in
+            let filtered = searchQuery.isEmpty
+                ? store.files
+                : store.files.filter { $0.name.localizedCaseInsensitiveContains(searchQuery) }
+
+            List(filtered) { item in
                 HStack(spacing: 8) {
-                    Image(systemName: item.isDirectory ? "folder.fill" : "doc.text")
-                        .foregroundColor(item.isDirectory ? .yellow : .blue)
+                    Image(systemName: LanguageRegistry.iconName(for: item.name, isDirectory: item.isDirectory))
+                        .foregroundColor(iconColor(for: item.name, isDirectory: item.isDirectory))
                         .font(.system(size: 13))
                     Text(item.name)
                         .font(.system(size: 13, design: .monospaced))
@@ -269,11 +407,137 @@ struct MainIDEView: View {
                         }
                     }
                 }
+                .swipeActions(edge: .trailing) {
+                    Button(role: .destructive) {
+                        Task { await store.deleteItem(item) }
+                    } label: {
+                        Label("Delete", systemImage: "trash")
+                    }
+                }
                 .listRowBackground(Color.clear)
             }
             .listStyle(.plain)
         }
         .background(Color(red: 0.11, green: 0.11, blue: 0.14))
+    }
+
+    private func iconColor(for filename: String, isDirectory: Bool) -> Color {
+        switch LanguageRegistry.iconColorName(for: filename, isDirectory: isDirectory) {
+        case "yellow": return .yellow
+        case "orange": return .orange
+        case "blue": return .blue
+        case "red": return .red
+        case "cyan": return .cyan
+        case "purple": return .purple
+        case "green": return .green
+        default: return .secondary
+        }
+    }
+}
+
+struct NewProjectTemplateSheet: View {
+    @ObservedObject var store: WorkspaceStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var folderName = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Project Folder Name") {
+                    TextField("MyProject (optional)", text: $folderName)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+                Section("Choose Template") {
+                    ForEach(ProjectTemplate.allCases) { template in
+                        Button {
+                            let name = folderName
+                            Task {
+                                await store.createProject(from: template, folderName: name)
+                                dismiss()
+                            }
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: template.icon)
+                                    .frame(width: 24)
+                                    .foregroundColor(.blue)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(template.rawValue)
+                                        .font(.headline)
+                                        .foregroundColor(.primary)
+                                    Text(template.subtitle)
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("New Project")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+struct CommandPaletteSheet: View {
+    @ObservedObject var store: WorkspaceStore
+    @Environment(\.dismiss) private var dismiss
+
+    let onNewFile: () -> Void
+    let onNewProject: () -> Void
+    let onOpenFilesApp: () -> Void
+    let onOpenSSH: () -> Void
+    let onToggleTerminal: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("File & Workspace") {
+                    Button("New Project from Template") { dismiss(); onNewProject() }
+                    Button("New Empty File") { dismiss(); onNewFile() }
+                    Button("Import File from Files App") { dismiss(); onOpenFilesApp() }
+                    if store.activeTab != nil {
+                        Button("Save Active File") {
+                            dismiss()
+                            Task { await store.saveActiveTab() }
+                        }
+                    }
+                }
+
+                Section("Run & Preview") {
+                    if store.activeTab != nil {
+                        Button("Run Active File (Auto-detect)") {
+                            dismiss()
+                            Task { await store.runActiveFile() }
+                        }
+                    }
+                    Button("Toggle Terminal / Problems") { dismiss(); onToggleTerminal() }
+                }
+
+                Section("SSH & Remote Build") {
+                    Button("SSH Hosts & SFTP Connection") { dismiss(); onOpenSSH() }
+                    if store.sshManager.isConnected {
+                        ForEach(TheosCommand.allCases, id: \.self) { cmd in
+                            Button("Run Remote: \(cmd.rawValue)") {
+                                dismiss()
+                                Task { await store.runTheos(cmd) }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Command Palette")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                }
+            }
+        }
     }
 }
 
@@ -345,7 +609,7 @@ struct SSHConnectionSheet: View {
                     TextField("Remote Path", text: $remotePath)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    TextField("THEOS Path", text: $theosPath)
+                    TextField("THEOS Path (optional)", text: $theosPath)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
 
@@ -367,7 +631,7 @@ struct SSHConnectionSheet: View {
                     .disabled(host.isEmpty || username.isEmpty)
                 }
             }
-            .navigationTitle("SSH & Theos Host")
+            .navigationTitle("SSH & SFTP Host")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { dismiss() }

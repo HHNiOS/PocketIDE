@@ -10,8 +10,11 @@ packages:
     url: https://github.com/orlandos-nl/Citadel.git
     from: "0.12.0"
   Runestone:
-    url: https://github.com/simonbs/Runestone.git
-    from: "0.5.0"
+    url: https://github.com/simonbs/Runestone
+    revision: 00426ba7f8681a90c1ea0b5c03a0e0bec8cba883
+  TreeSitterLanguages:
+    url: https://github.com/simonbs/TreeSitterLanguages
+    revision: 4442182303a00bf2764b10ead923a1066a0946f6
   SwiftTerm:
     url: https://github.com/migueldeicaza/SwiftTerm.git
     from: "1.0.0"
@@ -41,4 +44,6 @@ targets:
     dependencies:
       - package: Citadel
       - package: Runestone
+      - package: TreeSitterLanguages
+        product: TreeSitterLanguages
       - package: SwiftTerm
