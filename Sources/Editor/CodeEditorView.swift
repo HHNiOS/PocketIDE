@@ -141,7 +141,7 @@ final class KeyAccessoryToolbar: UIInputView {
                 ? UIColor.systemBlue.withAlphaComponent(0.75)
                 : UIColor(white: 0.22, alpha: 1.0)
             config.cornerStyle = .medium
-            config.contentInsets = NSDirectionalEdgeInsets(top: 5, left: 10, bottom: 5, right: 10)
+            config.contentInsets = NSDirectionalEdgeInsets(top: 5, leading: 10, bottom: 5, trailing: 10)
             config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
                 var outgoing = incoming
                 outgoing.font = .monospacedSystemFont(ofSize: 13, weight: .medium)

@@ -41,7 +41,7 @@ final class SSHTerminalController: ObservableObject {
                                     bytes = Array(buffer.readableBytesView)
                                 }
                                 await MainActor.run {
-                                    self?.terminalView?.feed(byteArray: bytes)
+                                    self?.terminalView?.feed(byteArray: bytes[...])
                                 }
                             }
                         }
