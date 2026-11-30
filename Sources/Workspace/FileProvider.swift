@@ -86,9 +86,10 @@ final class SFTPFileProvider: FileProvider {
 
     func listDirectory(at path: String) async throws -> [FileItem] {
         let entries = try await sftp.listDirectory(atPath: path)
+        let components = entries.flatMap(\.components)
         let normalizedBase = path.hasSuffix("/") ? String(path.dropLast()) : path
 
-        return entries.compactMap { entry in
+        return components.compactMap { entry in
             let name = entry.filename
             guard name != "." && name != ".." else { return nil }
             let fullPath = normalizedBase.isEmpty ? "/\(name)" : "\(normalizedBase)/\(name)"

@@ -52,7 +52,7 @@ final class SSHManager: ObservableObject {
         }
 
         let streams = try await client.executeCommandStream(command, inShell: true)
-        var exitCode: Int32 = 0
+        let exitCode: Int32 = 0
 
         for try await event in streams {
             switch event {

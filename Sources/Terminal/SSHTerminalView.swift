@@ -2,6 +2,7 @@ import SwiftUI
 import SwiftTerm
 import Citadel
 import NIOCore
+import NIOSSH
 
 @MainActor
 final class SSHTerminalController: ObservableObject {
@@ -127,5 +128,6 @@ struct SSHTerminalView: UIViewRepresentable {
         func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
         func requestOpenLink(source: TerminalView, link: String, params: [String : String]) {}
         func bell(source: TerminalView) {}
+        func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
     }
 }

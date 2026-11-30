@@ -134,15 +134,20 @@ final class KeyAccessoryToolbar: UIInputView {
         stack.translatesAutoresizingMaskIntoConstraints = false
 
         for (index, item) in snippets.enumerated() {
-            let btn = UIButton(type: .system)
-            btn.setTitle(item.label, for: .normal)
-            btn.titleLabel?.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
-            btn.setTitleColor(.white, for: .normal)
-            btn.backgroundColor = item.label == "Save"
+            var config = UIButton.Configuration.filled()
+            config.title = item.label
+            config.baseForegroundColor = .white
+            config.baseBackgroundColor = item.label == "Save"
                 ? UIColor.systemBlue.withAlphaComponent(0.75)
                 : UIColor(white: 0.22, alpha: 1.0)
-            btn.layer.cornerRadius = 6
-            btn.contentEdgeInsets = UIEdgeInsets(top: 5, left: 10, bottom: 5, right: 10)
+            config.cornerStyle = .medium
+            config.contentInsets = NSDirectionalEdgeInsets(top: 5, left: 10, bottom: 5, right: 10)
+            config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+                var outgoing = incoming
+                outgoing.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
+                return outgoing
+            }
+            let btn = UIButton(configuration: config)
             btn.tag = index
             btn.addTarget(self, action: #selector(handleTap(_:)), for: .touchUpInside)
             stack.addArrangedSubview(btn)
