@@ -24,6 +24,8 @@ jobs:
             -scheme PocketIDE \
             -configuration Release \
             -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -skipPackagePluginValidation \
             -archivePath build/PocketIDE.xcarchive \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
